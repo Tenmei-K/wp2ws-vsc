@@ -15,9 +15,9 @@ let params = {
   resolutionScale: 0.5,
   reflectionSize: "",
 
-  camModel : true,
-  camInside : false,
-  camOutside : false,
+  camModel: true,
+  camInside: false,
+  // camOutside: false,
 };
 
 
@@ -75,7 +75,6 @@ function setupGUI() {
 
   // let folderOperation = pane.addFolder({ title: "Operation", expanded: true });
 
-  /*
   tab.pages[0].addBinding(params, "bgColor", {
     label: "Background Color",
     picker: 'inline',
@@ -133,29 +132,34 @@ function setupGUI() {
     params.starParticlesShow = true;
     params.starModelShow = true;
   })
-  */
+
+  tab.pages[0].addBlade({ view: "separator" });
+
+  tab.pages[0].addBlade({
+    view: 'list',
+    label: 'View',
+    options: [
+      { text: 'Model', value: 'Model' },
+      { text: 'Inside', value: 'Inside' },
+      // { text: 'Outside', value: 'Outside' },
+    ],
+    value: 'Model',
+  }).on("change", (list) => {
+    params.camModel = (list.value == 'Model');
+    params.camInside = (list.value == 'Inside');
+    // params.camOutside = (list.value == 'Outside');
+  });
   
-  tab.pages[0].addButton({
-    title: "Model",
-  }).on("click", () => {
-    params.camModel = true;
-    params.camInside = false;
-    params.camOutside = false;
-  })
-  tab.pages[0].addButton({
-    title: "Inside",
-  }).on("click", () => {
-    params.camModel = false;
-    params.camInside = true;
-    params.camOutside = false;
-  })
-  tab.pages[0].addButton({
-    title: "Outside",
-  }).on("click", () => {
-    params.camModel = false;
-    params.camInside = false;
-    params.camOutside = true;
-  })
+
+
+
+  // let folderOutside = pane.addFolder({ title: "Outside", expanded: false })
+  // if (controls.movementSpeed) {
+  //   folderOutside.addBinding(controls, "movementSpeed", { label: "Move Speed", min: 25, max: 500 });
+  //   folderOutside.addBinding(controls, "lookSpeed", { label: "Look Speed", min: 0.01, max: 0.4, step: 0.01 });
+  //   folderOutside.addBinding(controls, "lookVertical", { label: "Look Up / Down" });
+  // }
+
 
 }
 

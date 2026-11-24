@@ -3,7 +3,7 @@ console.log("three.js Version: " + THREE.REVISION);
 let container;
 let scene, camera, renderer;
 // let controls;
-let time, frame = 0;
+let timer, time = 0, delta = 0, frame = 0;
 const fps = { value: 0, last: 0 };
 
 function initThree() {
@@ -22,7 +22,13 @@ function initThree() {
   container = document.getElementById("container-three");
   container.appendChild(renderer.domElement);
 
-  // controls = new OrbitControls(camera, renderer.domElement);
+  controls = new OrbitControls(camera, renderer.domElement);
+
+
+  timer = new THREE.Timer();
+  timer.connect(document);
+  timer.reset();
+
 
   setupThree(); // *** 
   setupGUI();
@@ -31,11 +37,15 @@ function initThree() {
 }
 
 function animate() {
-  time = performance.now();
   frame++;
-  fps.value = 1000 / (time - fps.last);
-  fps.last = time;
-  params.fps = fps.value.toFixed(2);
+  timer.update();
+  time = timer.getElapsed() * 1000; // milliseconds
+  delta = timer.getDelta();
+  if (delta > 0) {
+    params.fps = 1 / delta;
+  } else {
+    params.fps = 0;
+  }
 
   updateGUI();
   updateThree(); // ***

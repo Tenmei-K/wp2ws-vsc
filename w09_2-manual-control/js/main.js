@@ -49,27 +49,27 @@ function updateThree() {
 
 
   // #1
-  camera.position.x = cos(frame * 0.010) * 300;
-  camera.position.y = sin(frame * 0.005) * 100;
-  camera.rotation.y = cos(frame * 0.010) * PI / 24;
-  camera.rotation.z = cos(frame * 0.007) * PI / 24;
+  // camera.position.x = cos(frame * 0.010) * 300;
+  // camera.position.y = sin(frame * 0.005) * 100;
+  // camera.rotation.y = cos(frame * 0.010) * PI / 24;
+  // camera.rotation.z = cos(frame * 0.007) * PI / 24;
   camera.lookAt(0, 0, 0); // target
 
 
   // #2
-  //let lookAtVector = new THREE.Vector3();
-  //camera.getWorldDirection(lookAtVector); // lookAtVector has been updated!
+  let lookAtVector = new THREE.Vector3();
+  camera.getWorldDirection(lookAtVector); // lookAtVector has been updated!
 
 
-  let lookAtVector = new THREE.Vector3(0, 0, -1);
-  lookAtVector.applyQuaternion(camera.quaternion);
+  // let lookAtVector = new THREE.Vector3(0, 0, -1);
+  // lookAtVector.applyQuaternion(camera.quaternion);
 
 
   // the magnitude/length is 1
   lookAtVector.multiplyScalar(300); // now the magnitude is 300
 
 
-  let targetPos = new THREE.Vector3().addVectors(camera.position, lookAtVector);
+  let targetPos = new THREE.Vector3().addVectors(camera.position, lookAtVector); 
   // lets have some object!
   cube.position.copy(targetPos);
   cube.setRotationFromQuaternion(camera.quaternion);

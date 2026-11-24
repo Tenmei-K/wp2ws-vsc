@@ -26,15 +26,21 @@
   </script>
   <script type="module">
     import * as THREE from 'three';
-    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { Pane } from 'tweakpane';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { Reflector } from 'three/addons/objects/Reflector.js'
     window.THREE = THREE;
-    window.OrbitControls = OrbitControls;
     window.Pane = Pane;
     window.GLTFLoader = GLTFLoader;
     window.Reflector = Reflector;
+
+
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    window.OrbitControls = OrbitControls;
+    import { TrackballControls } from 'three/addons/controls/TrackballControls.js';
+    window.TrackballControls = TrackballControls;
+    import { FirstPersonControls } from 'three/addons/controls/FirstPersonControls.js';
+    window.FirstPersonControls = FirstPersonControls;
   </script>
 
   <!-- import your scripts here! -->
@@ -48,6 +54,7 @@
 
   <script defer src="js/script-gui.js"></script>
   <script defer src="js/main.js"></script>
+  <script defer src="js/controls.js"></script>
 </head>
 
 <body>
