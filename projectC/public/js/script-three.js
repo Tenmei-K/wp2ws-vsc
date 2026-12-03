@@ -14,10 +14,12 @@ function initThree() {
   const near = 0.1;
   const far = 10000;
   camera = new THREE.PerspectiveCamera(fov, aspectRatio, near, far);
-  camera.position.z = 1000;
+  camera.position.z = 10;
 
   renderer = new THREE.WebGLRenderer();
+  // renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setSize(window.innerWidth, window.innerHeight);
+  // renderer.setClearColor(0x000000, 0);
 
   container = document.getElementById("container-three");
   container.appendChild(renderer.domElement);

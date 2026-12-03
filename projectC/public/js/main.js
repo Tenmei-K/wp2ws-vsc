@@ -4,7 +4,7 @@ let params = {
 
 const WORLD_SIZE = 2000;
 const WORLD_HALF = WORLD_SIZE / 2;
-let plane;
+let box;
 
 let socket;
 // let users = {};
@@ -98,15 +98,32 @@ function receiveViaSocket(data) {
 }
 
 function createXRScene() {
-  const grid = new THREE.GridHelper(8, 8);
-  scene.add(grid);
+  // const grid = new THREE.GridHelper(8, 8);
+  // scene.add(grid);
 
-  box = getBox();
+  // room
+  room = getRoom();
+  scene.add(room);
+
+  // scene.background = new THREE.Color('#b3f4cf');
+
+  // box = getBox();
   // box.position.set(0, 1.3, -1.15);
-  scene.add(box);
+  // scene.add(box);
 
   const light = new THREE.HemisphereLight(0xffffff, 0x7788aa, 2);
   scene.add(light);
+}
+
+function getRoom() {
+  const geometry = new BoxLineGeometry(6, 6, 6, 10, 10, 10).translate(0, 3, 0);
+  const materials = new THREE.LineBasicMaterial({
+    color: 0xbcbcbc,
+    transparent: true,
+    opacity: 0.5,
+  });
+  const mesh = new THREE.LineSegments(geometry, materials);
+  return mesh;
 }
 
 function getBox() {

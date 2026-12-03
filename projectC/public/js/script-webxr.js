@@ -9,5 +9,6 @@ function setupWebXR() {
     console.log("VR session ended.");
   });
 
-  document.body.append(VRButton.createButton(renderer));
+  // display the XR Button
+  document.body.appendChild(XRButton.createButton(renderer));
 }
