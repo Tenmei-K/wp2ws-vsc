@@ -14,7 +14,7 @@ function initThree() {
   const near = 0.1;
   const far = 10000;
   camera = new THREE.PerspectiveCamera(fov, aspectRatio, near, far);
-  camera.position.z = 10;
+  camera.position.z = 0;
 
   renderer = new THREE.WebGLRenderer();
   // renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -24,19 +24,7 @@ function initThree() {
   container = document.getElementById("container-three");
   container.appendChild(renderer.domElement);
 
-  pane = new Pane();
-  pane.addBinding(params, "fps", {
-    label: "FPS",
-    readonly: true,
-  });
-  pane.addBinding(params, "fps", {
-    label: "FPS Graph",
-    readonly: true,
-    view: "graph",
-    min: 0,
-    max: 120,
-  });
-  pane.addBlade({ view: "separator" });
+  controls = new OrbitControls(camera, renderer.domElement);
 
 
   setupThree(); // *** 
@@ -51,7 +39,7 @@ function animate() {
   fps.value = 1000 / (time - fps.last);
   fps.last = time;
   params.fps = fps.value.toFixed(2);
-
+``
 
   updateThree(); // ***
 
