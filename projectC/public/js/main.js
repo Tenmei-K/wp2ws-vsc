@@ -6,11 +6,22 @@ const axesHelper = new THREE.AxesHelper(1000)
 
 const WORLD_SIZE = 2000;
 const WORLD_HALF = WORLD_SIZE / 2;
+
+const MAX_PARTICLE_NUMBER = 120;
+
 let box;
 let groundMirror;
 
+let chairPlanes = [];
+
+let pointCloud;
+let mirrorPointCloud;
+let particles = [];
+
 const loader = new GLTFLoader();
 let selfModel;
+
+// let circleMirrors = [];
 
 let socket;
 // let users = {};
@@ -19,7 +30,7 @@ const headEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 
 function setupThree() {
-  scene.add(axesHelper);
+  // scene.add(axesHelper);
   camera.layers.set(0);
 
   ///// MODEL /////
@@ -27,14 +38,6 @@ function setupThree() {
     selfModel = loadedModel; // 真正赋值给全局变量 selfModel
     console.log("selfModel loaded successfully!");
   });
-
-
-  ///// REFLECTOR /////
-
-  // groundMirror = getPlaneMirror();
-  // groundMirror.position.set(0, 0, 0);
-  // groundMirror.rotation.x = -PI / 2;
-  // scene.add(groundMirror);
 
 
   createXRScene();
@@ -51,6 +54,12 @@ function setupThree() {
   );
 
 
+  ///// POINTS /////
+  getPoints(MAX_PARTICLE_NUMBER);
+  // pointCloud = getPoints(MAX_PARTICLE_NUMBER);
+  // scene.add(pointCloud);
+
+
   // // controls
   // controls = new OrbitControls(camera, renderer.domElement);
   // controls.addEventListener("change", sendViaSocket);
@@ -63,17 +72,225 @@ function setupThree() {
 }
 
 function updateThree() {
+
+  if (!pointCloud || !mirrorPointCloud) return;
+
+  const activeCam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+
+  ///// MODEL /////
   if (renderer.xr.isPresenting && selfModel) {
     const xrCamera = renderer.xr.getCamera();
     selfModel.position.set(xrCamera.position.x, 0, xrCamera.position.z);
     headEuler.setFromQuaternion(xrCamera.quaternion, 'YXZ');
     selfModel.rotation.y = headEuler.y + Math.PI;
   }
+
+  ///// CHAIR DETECTION /////
+  const triggerDistance = 0.4; // 触发距离：0.8 米（走进椅子 0.8 米内开始燃烧）
+  const triggerDistSq = triggerDistance * triggerDistance;
+
+  for (let i = 0; i < chairPlanes.length; i++) {
+    const plane = chairPlanes[i];
+
+    // 计算玩家与椅子在地面 (XZ) 上的水平距离平方
+    const dx = activeCam.position.x - plane.position.x;
+    const dz = activeCam.position.z - plane.position.z;
+    const distSq = dx * dx + dz * dz;
+
+    if (distSq < triggerDistSq) {
+
+      // 1. 靠近时：平滑上升到当前玩家眼睛的高度（稍微低 0.05m 避免遮挡正中心视线）
+      const targetY = activeCam.position.y - 0.05;
+      plane.position.y = THREE.MathUtils.lerp(plane.position.y, targetY, 0.02);
+
+      // 2. 人在椅子旁边，每帧在 A4 平面范围内生成 3~5 个火焰粒子
+      const spawnPerFrame = 2;
+      for (let j = 0; j < spawnPerFrame; j++) {
+        if (particles.length >= MAX_PARTICLE_NUMBER) break;
+
+        // 在 A4 纸局部范围内随机偏移 (宽 ±0.10m, 高 ±0.14m)
+        const localOffset = new THREE.Vector3(
+          random(-0.10, 0.10),
+          random(-0.14, 0.14),
+          random(-0.01, 0.01)
+        );
+        // 转换到该椅子平面的世界坐标（考虑了平面的旋转朝向）
+        localOffset.applyQuaternion(plane.quaternion);
+        const spawnPos = plane.position.clone().add(localOffset);
+
+        let p = new Particle()
+          .setPosition(spawnPos.x, spawnPos.y, spawnPos.z)
+          // 火焰特性：主要向上飘升 (+Y)，带一点微弱的左右摇曳
+          .setVelocity(
+            random(-0.002, 0.002),
+            random(0.004, 0.012),
+            random(-0.002, 0.002)
+          );
+
+        particles.push(p);
+      }
+
+      plane.material.color.lerp(new THREE.Color(0xff5522), 0.05);
+    } else {
+      plane.position.y = THREE.MathUtils.lerp(plane.position.y, plane.userData.baseY, 0.04);
+      plane.material.color.lerp(new THREE.Color(0xffffff), 0.05);
+    }
+  }
+
+  // 3. 更新所有存活的火焰粒子
+  for (let i = 0; i < particles.length; i++) {
+    let p = particles[i];
+    p.flow(0.00005);
+    p.updatePosition();
+    // 火焰持续微弱上升浮力，避免速度衰减成静止
+    p.vel.y += 0.00015;
+    p.adjustVelocity(-0.01);
+
+    p.updateLifespan();
+    if (p.isDone) {
+      particles.splice(i, 1);
+      i--;
+    }
+  }
+
+  // 4. 同步顶点缓冲区与火焰渐变色（刚生成偏亮黄白 -> 逐渐变橙红熄灭）
+  let positionArray = pointCloud.geometry.attributes.position.array;
+  let colorArray = pointCloud.geometry.attributes.color.array;
+  let mirrorColorArray = mirrorPointCloud.geometry.attributes.color.array;
+
+  for (let i = 0; i < particles.length; i++) {
+    let p = particles[i];
+    let ptIndex = i * 3;
+
+    positionArray[ptIndex + 0] = p.pos.x;
+    positionArray[ptIndex + 1] = p.pos.y;
+    positionArray[ptIndex + 2] = p.pos.z;
+
+    colorArray[ptIndex + 0] = 1.0 * p.lifespan;
+    colorArray[ptIndex + 1] = 0.65 * (p.lifespan * p.lifespan);
+    colorArray[ptIndex + 2] = 0.15 * (p.lifespan * p.lifespan * p.lifespan);
+
+    mirrorColorArray[ptIndex + 0] = 0.1 * (p.lifespan * p.lifespan);
+    mirrorColorArray[ptIndex + 1] = 0.75 * p.lifespan;
+    mirrorColorArray[ptIndex + 2] = 1.0 * p.lifespan;
+  }
+
+  // pointCloud.geometry.setDrawRange(0, particles.length);
+  // pointCloud.geometry.attributes.position.needsUpdate = true;
+  // pointCloud.geometry.attributes.color.needsUpdate = true;
+
+  const count = particles.length;
+  pointCloud.geometry.setDrawRange(0, count);
+  mirrorPointCloud.geometry.setDrawRange(0, count);
+
+  pointCloud.geometry.attributes.position.needsUpdate = true;
+  pointCloud.geometry.attributes.color.needsUpdate = true;
+  mirrorPointCloud.geometry.attributes.color.needsUpdate = true;
+
+  pointCloud.visible = count > 0;
+
+
+
+  ///// POINTS /////
+
+  // // generate more particles
+  // if (particles.length < MAX_PARTICLE_NUMBER) {
+  //   const x = cos(frame * 0.01) * 1.5;
+  //   const y = sin(frame * 0.01) * 1.5 + 1;
+  //   let tParticle = new Particle()
+  //     .setPosition(x, y, -3)
+  //     .setVelocity(random(-0.003, 0.003), random(-0.003, 0.003), random(-0.003, 0.003))
+  //   particles.push(tParticle);
+  // }
+
+
+}
+
+function setupChairPlanes() {
+
+  chairPlanes = [];
+
+  // 1. 定义五把椅子的位置（单位：米，可根据你现实中椅子的实际距离微调）
+  // 房间总宽 6 米（坐标范围 -3 到 +3），靠四角大约在 ±2.0 ~ ±2.3 米处
+  const cornerOffset = 1.0;
+  const chairHeight = 1.1;  // 竖立平面中心点离地面的高度（约 1.1 米，刚好在椅背上方或坐姿视线处）
+
+  const chairConfigs = [
+    { pos: [-cornerOffset, chairHeight, -cornerOffset], isCenter: false }, // 左前角
+    { pos: [cornerOffset, chairHeight, -cornerOffset], isCenter: false }, // 右前角
+    { pos: [-cornerOffset, chairHeight, cornerOffset], isCenter: false }, // 左后角
+    { pos: [cornerOffset, chairHeight, cornerOffset], isCenter: false }, // 右后角
+    { pos: [0, chairHeight, 0], isCenter: true }  // 房间正中间
+  ];
+
+  // 2. 创建 A4 尺寸的竖立长方形几何体 (宽 0.21m, 高 0.297m)
+  const geometry = new THREE.PlaneGeometry(0.21, 0.297);
+
+  chairConfigs.forEach((cfg) => {
+    // 使用双面材质，防止从椅子背后走过时平面直接“隐形”
+    const material = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9
+    });
+
+    const plane = new THREE.Mesh(geometry, material);
+    plane.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+    plane.userData.baseY = cfg.pos[1];
+
+    if (cfg.isCenter) {
+      // 中间的椅子：默认朝向正面（+Z 方向，即面向进入 VR 时的初始视线方向）
+      plane.rotation.set(0, 0, 0);
+    } else {
+      // 四个角的椅子：保持竖直的同时，水平朝向房间中心 (0, chairHeight, 0)
+      plane.lookAt(0, chairHeight, 0);
+    }
+
+    scene.add(plane);
+    chairPlanes.push(plane)
+  });
+}
+
+function setupWallCircleMirrors(count = 6) {
+  const wallOffset = 2.4; // 略小于房间半宽 3.0，防止和网格线穿模闪烁
+  circleMirrors = [];
+
+  for (let i = 0; i < count; i++) {
+    const mirror = getCircleMirror(random(0.35, 0.7));
+    const baseY = random(0.8, 2.5);
+    const posAlongWall = random(-2.2, 2.2); // 留出角落边距
+    const wallIndex = Math.floor(random(0, 4)); // 随机选 0:前 1:后 2:左 3:右 四面墙
+
+    if (wallIndex === 0) {
+      mirror.position.set(posAlongWall, baseY, -wallOffset); // 前墙，默认朝 +Z
+    } else if (wallIndex === 1) {
+      mirror.position.set(posAlongWall, baseY, wallOffset);  // 后墙，旋转 180 度朝 -Z
+      mirror.rotation.y = Math.PI;
+    } else if (wallIndex === 2) {
+      mirror.position.set(-wallOffset, baseY, posAlongWall); // 左墙，朝 +X
+      mirror.rotation.y = Math.PI / 2;
+    } else {
+      mirror.position.set(wallOffset, baseY, posAlongWall);  // 右墙，朝 -X
+      mirror.rotation.y = -Math.PI / 2;
+    }
+
+    scene.add(mirror);
+
+    // circleMirrors.push({
+    //   mesh: mirror,
+    //   baseY: baseY,
+    //   phase: random(0, Math.PI * 2),
+    //   speed: random(1.2, 2.0),
+    //   amplitude: random(0.05, 0.12),
+    // });
+
+  }
 }
 
 function setupEnvironment() {
   // floating boxes
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 30; i++) {
     let box = getBox();
     scene.add(box);
 
@@ -93,6 +310,11 @@ function setupEnvironment() {
     box.material.transparent = true;
     box.material.opacity = random(0.4, 0.7);
   }
+
+  setupWallCircleMirrors();
+
+  setupChairPlanes();
+
 }
 
 
@@ -104,8 +326,8 @@ function createXRScene() {
   // scene.add(grid);
 
   // room
-  room = getRoom();
-  scene.add(room);
+  // room = getRoom();
+  // scene.add(room);
 
   // scene.background = new THREE.Color('#b3f4cf');
 
@@ -117,6 +339,57 @@ function createXRScene() {
   scene.add(light);
 }
 
+
+function getPoints(number) {
+  const vertices = new Float32Array(number * 3);
+  const normalColors = new Float32Array(number * 3);
+  const mirrorColors = new Float32Array(number * 3);
+
+  // geometry
+  // const geometry = new THREE.BufferGeometry();
+
+  // attributes
+  const drawCount = number; // draw the whole objects
+
+  // 共享同一份位置缓冲区（省一半内存和计算）
+  const sharedPosAttr = new THREE.Float32BufferAttribute(vertices, 3);
+
+  // 1. 现实火焰 Geometry
+  const normalGeo = new THREE.BufferGeometry();
+  normalGeo.setAttribute('position', sharedPosAttr);
+  normalGeo.setAttribute('color', new THREE.Float32BufferAttribute(normalColors, 3));
+  normalGeo.setDrawRange(0, drawCount);
+
+  // 2. 镜面蓝火 Geometry
+  const mirrorGeo = new THREE.BufferGeometry();
+  mirrorGeo.setAttribute('position', sharedPosAttr);
+  mirrorGeo.setAttribute('color', new THREE.Float32BufferAttribute(mirrorColors, 3));
+  mirrorGeo.setDrawRange(0, drawCount);
+
+  const material = new THREE.PointsMaterial({
+    vertexColors: true,
+    size: 0.03,
+    sizeAttenuation: true,
+    opacity: 0.85,
+    transparent: true,
+    depthTest: false,
+    blending: THREE.AdditiveBlending
+  });
+
+  pointCloud = new THREE.Points(normalGeo, material);
+  pointCloud.frustumCulled = false;
+
+  mirrorPointCloud = new THREE.Points(mirrorGeo, material);
+  mirrorPointCloud.frustumCulled = false;
+  mirrorPointCloud.visible = false; // 默认隐藏，只有镜子拍照时才现身
+
+  scene.add(pointCloud);
+  scene.add(mirrorPointCloud);
+
+  // const points = new THREE.Points(geometry, material);
+  // points.frustumCulled = false
+  // return points;
+}
 
 function getRoom() {
   const geometry = new BoxLineGeometry(6, 6, 6, 10, 10, 10).translate(0, 3, 0);
@@ -144,19 +417,77 @@ function getPlane() {
   return mesh;
 }
 
-function getCircleMirror() {
-  let geometry = new THREE.CircleGeometry(400, 640);
+function getCircleMirror(radius = 0.6, mirrorIndex = 0) {
+  let geometry = new THREE.CircleGeometry(0.7, 64);
 
   // Import Reflector from the Three.js addons before using it.
   // See index.html for the import setup!
   let reflector = new Reflector(geometry, {
     clipBias: 0.003,
-    textureWidth: 1,
-    textureHeight: 1,
+    textureWidth: 256,
+    textureHeight: 256,
     color: 0x777777
   });
+  // 关闭 mipmap 生成，减少 GPU 显存带宽消耗
+  reflector.getRenderTarget().texture.generateMipmaps = false;
+
+  const _mirrorNormal = new THREE.Vector3();
+  const _camToMirror = new THREE.Vector3();
+  let lastRenderedFrame = -1;
+
+  const originalOnBeforeRender = reflector.onBeforeRender;
+  reflector.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+
+    const currentFrame = renderer.info.render.frame;
+
+    // 1. 同一帧内左右眼只渲染一次
+    if (lastRenderedFrame === currentFrame) {
+      return;
+    }
+
+    // 2. 交错帧节流：每面镜子每 3 帧刷新一次（72Hz 下依然有 24fps 流畅倒影，开销降为 1/3）
+    if ((currentFrame + mirrorIndex) % 3 !== 0) {
+      return;
+    }
+
+    // 3. 背面剔除
+    this.getWorldDirection(_mirrorNormal);
+    _camToMirror.subVectors(this.position, camera.position);
+    if (_mirrorNormal.dot(_camToMirror) >= 0) {
+      return;
+    }
+
+    lastRenderedFrame = currentFrame;
+
+    const currentXrEnabled = renderer.xr.enabled;
+    renderer.xr.enabled = false;
+
+    // 1. 镜子拍照前：显示自身棋子 + 隐藏现实橙火 + 显示镜面蓝火
+    if (selfModel) {
+      selfModel.visible = true;
+      selfModel.updateMatrixWorld(true);
+    }
+    const hasParticles = particles.length > 0;
+    if (hasParticles) {
+      pointCloud.visible = false;
+      mirrorPointCloud.visible = true;
+    }
+
+    // 2. 镜子渲染反射纹理
+    originalOnBeforeRender.call(this, renderer, scene, camera, geometry, material, group);
+
+    // 3. 镜子拍完照：隐藏自身棋子 + 恢复现实橙火 + 隐藏镜面蓝火
+    if (selfModel) selfModel.visible = false;
+    if (hasParticles) {
+      mirrorPointCloud.visible = false;
+      pointCloud.visible = true;
+    }
+    renderer.xr.enabled = currentXrEnabled;
+  };
+
   return reflector;
 }
+
 function getPlaneMirror() {
   let geometry = new THREE.PlaneGeometry(1000, 1000, 50, 50);
   geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
@@ -253,7 +584,7 @@ function loadGLTF(filepath, onLoaded) { // for selfModel
     function (gltfData) {
       // add the whole scene
       const model = gltfData.scene;
-      model.scale.setScalar(200);
+      model.scale.setScalar(180);
 
       model.traverse((child) => {
         if (child.isMesh) {
