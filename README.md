@@ -8,7 +8,7 @@
 <br>
 <h3>Projects</h3>
 
-- [Project C: Take Me to the Other Side in Your Dreams 带我去你梦里的彼岸](https://tenmei-k.github.io/wp2ws-vsc/projectC/)
+- [Project C: Take Me to the Other Side in Your Dreams 带我去你梦里的彼岸](https://tenmei-k.github.io/wp2ws-vsc/projectC/public)
         <br>My Virtual World
 
 - [Project B: 絶縁 Insulation](https://tenmei-k.github.io/wp2ws-vsc/projectB/)
