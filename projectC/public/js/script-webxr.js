@@ -4,6 +4,7 @@ function setupWebXR() {
 
   renderer.xr.addEventListener("sessionstart", function () {
     console.log("VR session started.");
+    playFuneralAudio();
   });
   renderer.xr.addEventListener("sessionend", function () {
     console.log("VR session ended.");

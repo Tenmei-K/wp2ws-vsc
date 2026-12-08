@@ -21,13 +21,52 @@ let particles = [];
 const loader = new GLTFLoader();
 let selfModel;
 
-// let circleMirrors = [];
 
 let socket;
 // let users = {};
 
 const headEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+let funeralSound = document.createElement("audio");
+funeralSound.src = "../sounds/funeral.m4a";
+funeralSound.loop = true;
+funeralSound.preload = "auto";
+funeralSound.crossOrigin = "anonymous";
 
+let audioCtx;
+let funeralGainNode;
+let currentAudioGain = 0.2;
+
+funeralSound.addEventListener("error", (e) => {
+  console.error("音频加载失败，请检查路径:", funeralSound.src, e);
+});
+
+function initWebAudio() {
+  if (audioCtx) return;
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  audioCtx = new AudioContextClass();
+
+  const source = audioCtx.createMediaElementSource(funeralSound);
+  funeralGainNode = audioCtx.createGain();
+  funeralGainNode.gain.value = currentAudioGain;
+
+  source.connect(funeralGainNode);
+  funeralGainNode.connect(audioCtx.destination);
+}
+
+function playFuneralAudio() {
+  initWebAudio();
+  if (audioCtx && audioCtx.state === "suspended") {
+    audioCtx.resume();
+  }
+  if (funeralSound.paused) {
+    funeralSound.play()
+      .then(() => console.log("音频开始播放"))
+      .catch((err) => console.warn("等待用户交互后播放音频:", err));
+  }
+}
+
+window.addEventListener("pointerdown", playFuneralAudio, { capture: true });
+window.addEventListener("click", playFuneralAudio, { capture: true });
 
 function setupThree() {
   // scene.add(axesHelper);
@@ -86,41 +125,43 @@ function updateThree() {
   }
 
   ///// CHAIR DETECTION /////
-  const triggerDistance = 0.4; // 触发距离：0.8 米（走进椅子 0.8 米内开始燃烧）
+  const triggerDistance = 0.5; // 触发距离：0.5 米
   const triggerDistSq = triggerDistance * triggerDistance;
+  let isNearAnyChair = false;
+
+  const rawCamY = activeCam.position.y;
+  const eyeHeight = (Number.isFinite(rawCamY) && rawCamY > 0.3) ? rawCamY : 1.55;
 
   for (let i = 0; i < chairPlanes.length; i++) {
     const plane = chairPlanes[i];
+    const baseY = plane.userData.baseY ?? 1.1;
 
-    // 计算玩家与椅子在地面 (XZ) 上的水平距离平方
     const dx = activeCam.position.x - plane.position.x;
     const dz = activeCam.position.z - plane.position.z;
     const distSq = dx * dx + dz * dz;
 
     if (distSq < triggerDistSq) {
+      isNearAnyChair = true; // ✅ 标记已靠近椅子
 
-      // 1. 靠近时：平滑上升到当前玩家眼睛的高度（稍微低 0.05m 避免遮挡正中心视线）
-      const targetY = activeCam.position.y - 0.05;
+      // 1. 靠近时：平滑上升到当前玩家眼睛的高度
+      const targetY = Math.max(baseY, eyeHeight - 0.05);
       plane.position.y = THREE.MathUtils.lerp(plane.position.y, targetY, 0.02);
 
-      // 2. 人在椅子旁边，每帧在 A4 平面范围内生成 3~5 个火焰粒子
+      // 2. 生成火焰粒子
       const spawnPerFrame = 2;
       for (let j = 0; j < spawnPerFrame; j++) {
         if (particles.length >= MAX_PARTICLE_NUMBER) break;
 
-        // 在 A4 纸局部范围内随机偏移 (宽 ±0.10m, 高 ±0.14m)
         const localOffset = new THREE.Vector3(
           random(-0.10, 0.10),
           random(-0.14, 0.14),
           random(-0.01, 0.01)
         );
-        // 转换到该椅子平面的世界坐标（考虑了平面的旋转朝向）
         localOffset.applyQuaternion(plane.quaternion);
         const spawnPos = plane.position.clone().add(localOffset);
 
         let p = new Particle()
           .setPosition(spawnPos.x, spawnPos.y, spawnPos.z)
-          // 火焰特性：主要向上飘升 (+Y)，带一点微弱的左右摇曳
           .setVelocity(
             random(-0.002, 0.002),
             random(0.004, 0.012),
@@ -130,12 +171,23 @@ function updateThree() {
         particles.push(p);
       }
 
-      plane.material.color.lerp(new THREE.Color(0xff5522), 0.05);
+      // 3. 燃烧时纸张变成暗红焦炭色
+      plane.material.color.lerp(new THREE.Color(0x2a0804), 0.05);
     } else {
-      plane.position.y = THREE.MathUtils.lerp(plane.position.y, plane.userData.baseY, 0.04);
-      plane.material.color.lerp(new THREE.Color(0xffffff), 0.05);
+      // 离开时：降回初始高度并恢复淡鹅黄色
+      plane.position.y = THREE.MathUtils.lerp(plane.position.y, baseY, 0.04);
+      plane.material.color.lerp(new THREE.Color(0xfff4c2), 0.05);
     }
   }
+
+  // 统一平滑控制音量：靠近任意椅子渐强至 1.0，全部远离后渐弱回 0.15
+  const targetVolume = isNearAnyChair ? 1.0 : 0.15;
+  currentAudioGain = THREE.MathUtils.lerp(currentAudioGain, targetVolume, 0.05);
+
+  if (funeralGainNode && audioCtx) {
+    funeralGainNode.gain.setTargetAtTime(currentAudioGain, audioCtx.currentTime, 0.05);
+  }
+
 
   // 3. 更新所有存活的火焰粒子
   for (let i = 0; i < particles.length; i++) {
@@ -229,7 +281,7 @@ function setupChairPlanes() {
   chairConfigs.forEach((cfg) => {
     // 使用双面材质，防止从椅子背后走过时平面直接“隐形”
     const material = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      color: 0xfff4c2,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.9
@@ -253,38 +305,53 @@ function setupChairPlanes() {
 }
 
 function setupWallCircleMirrors(count = 6) {
-  const wallOffset = 2.4; // 略小于房间半宽 3.0，防止和网格线穿模闪烁
-  circleMirrors = [];
+  const wallOffset = 2.2; // 略小于房间半宽 3.0，防止和网格线穿模闪烁
+  const placedMirrors = []; // 记录已放置镜子的信息，用于防重叠检测
 
   for (let i = 0; i < count; i++) {
-    const mirror = getCircleMirror(random(0.35, 0.7));
-    const baseY = random(0.8, 2.5);
-    const posAlongWall = random(-2.2, 2.2); // 留出角落边距
-    const wallIndex = Math.floor(random(0, 4)); // 随机选 0:前 1:后 2:左 3:右 四面墙
+    const radius = random(0.35, 0.7);
+    let placed = false;
 
-    if (wallIndex === 0) {
-      mirror.position.set(posAlongWall, baseY, -wallOffset); // 前墙，默认朝 +Z
-    } else if (wallIndex === 1) {
-      mirror.position.set(posAlongWall, baseY, wallOffset);  // 后墙，旋转 180 度朝 -Z
-      mirror.rotation.y = Math.PI;
-    } else if (wallIndex === 2) {
-      mirror.position.set(-wallOffset, baseY, posAlongWall); // 左墙，朝 +X
-      mirror.rotation.y = Math.PI / 2;
-    } else {
-      mirror.position.set(wallOffset, baseY, posAlongWall);  // 右墙，朝 -X
-      mirror.rotation.y = -Math.PI / 2;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const baseY = random(0.8, 2.5);
+      const posAlongWall = random(-2.1, 2.1);
+      const wallIndex = Math.floor(random(0, 4)); // 0:前 1:后 2:左 3:右
+
+      // 检查是否与同一面墙上的已有镜子重叠
+      const isOverlapping = placedMirrors.some((m) => {
+        if (m.wallIndex !== wallIndex) return false;
+        const dAlong = posAlongWall - m.posAlongWall;
+        const dY = baseY - m.baseY;
+        const minDistance = radius + m.radius + 0.15; // 两半径之和 + 15cm 边距
+        return (dAlong * dAlong + dY * dY) < (minDistance * minDistance);
+      });
+
+      if (!isOverlapping) {
+        const mirror = getCircleMirror(radius);
+
+        if (wallIndex === 0) {
+          mirror.position.set(posAlongWall, baseY, -wallOffset);
+        } else if (wallIndex === 1) {
+          mirror.position.set(posAlongWall, baseY, wallOffset);
+          mirror.rotation.y = Math.PI;
+        } else if (wallIndex === 2) {
+          mirror.position.set(-wallOffset, baseY, posAlongWall);
+          mirror.rotation.y = Math.PI / 2;
+        } else {
+          mirror.position.set(wallOffset, baseY, posAlongWall);
+          mirror.rotation.y = -Math.PI / 2;
+        }
+
+        scene.add(mirror);
+        placedMirrors.push({ wallIndex, posAlongWall, baseY, radius });
+        placed = true;
+        break;
+      }
     }
 
-    scene.add(mirror);
-
-    // circleMirrors.push({
-    //   mesh: mirror,
-    //   baseY: baseY,
-    //   phase: random(0, Math.PI * 2),
-    //   speed: random(1.2, 2.0),
-    //   amplitude: random(0.05, 0.12),
-    // });
-
+    if (!placed) {
+      console.warn(`第 ${i + 1} 面镜子在墙上找不到不重叠的空位，已跳过`);
+    }
   }
 }
 
@@ -307,6 +374,7 @@ function setupEnvironment() {
     box.scale.y = size;
     box.scale.z = size;
 
+    box.material.color.set("#c8ffc4")
     box.material.transparent = true;
     box.material.opacity = random(0.4, 0.7);
   }
@@ -424,8 +492,8 @@ function getCircleMirror(radius = 0.6, mirrorIndex = 0) {
   // See index.html for the import setup!
   let reflector = new Reflector(geometry, {
     clipBias: 0.003,
-    textureWidth: 256,
-    textureHeight: 256,
+    textureWidth: 512,
+    textureHeight: 512,
     color: 0x777777
   });
   // 关闭 mipmap 生成，减少 GPU 显存带宽消耗
@@ -446,7 +514,7 @@ function getCircleMirror(radius = 0.6, mirrorIndex = 0) {
     }
 
     // 2. 交错帧节流：每面镜子每 3 帧刷新一次（72Hz 下依然有 24fps 流畅倒影，开销降为 1/3）
-    if ((currentFrame + mirrorIndex) % 3 !== 0) {
+    if ((currentFrame + mirrorIndex) % 2 !== 0) {
       return;
     }
 
