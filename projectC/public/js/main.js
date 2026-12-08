@@ -34,7 +34,7 @@ funeralSound.crossOrigin = "anonymous";
 
 let audioCtx;
 let funeralGainNode;
-let currentAudioGain = 0.2;
+let currentAudioGain = 0.1;
 
 funeralSound.addEventListener("error", (e) => {
   console.error("音频加载失败，请检查路径:", funeralSound.src, e);
@@ -172,7 +172,7 @@ function updateThree() {
       }
 
       // 3. 燃烧时纸张变成暗红焦炭色
-      plane.material.color.lerp(new THREE.Color(0x2a0804), 0.05);
+      plane.material.color.lerp(new THREE.Color(0xff5522), 0.05);
     } else {
       // 离开时：降回初始高度并恢复淡鹅黄色
       plane.position.y = THREE.MathUtils.lerp(plane.position.y, baseY, 0.04);
@@ -180,8 +180,8 @@ function updateThree() {
     }
   }
 
-  // 统一平滑控制音量：靠近任意椅子渐强至 1.0，全部远离后渐弱回 0.15
-  const targetVolume = isNearAnyChair ? 1.0 : 0.15;
+  // 统一平滑控制音量：靠近任意椅子渐强至 1.0，全部远离后渐弱回 0.1
+  const targetVolume = isNearAnyChair ? 1.0 : 0.1;
   currentAudioGain = THREE.MathUtils.lerp(currentAudioGain, targetVolume, 0.05);
 
   if (funeralGainNode && audioCtx) {
@@ -264,7 +264,7 @@ function setupChairPlanes() {
 
   // 1. 定义五把椅子的位置（单位：米，可根据你现实中椅子的实际距离微调）
   // 房间总宽 6 米（坐标范围 -3 到 +3），靠四角大约在 ±2.0 ~ ±2.3 米处
-  const cornerOffset = 1.0;
+  const cornerOffset = 1.2;
   const chairHeight = 1.1;  // 竖立平面中心点离地面的高度（约 1.1 米，刚好在椅背上方或坐姿视线处）
 
   const chairConfigs = [
