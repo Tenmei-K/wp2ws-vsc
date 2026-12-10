@@ -10,7 +10,7 @@ const app = express();
 /* 1. create http server using node */
 import http from "http";
 const server = http.createServer(app);
-const hostname = "127.0.0.1"; // localhost
+const hostname = "0.0.0.0"; // localhost, 0.0.0.0 means allowing anyone
 const port = 3000;
 
 
